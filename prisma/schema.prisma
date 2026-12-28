@@ -1,0 +1,73 @@
+// NaviGauge accounts and group rides. Live positions and readings are NOT stored here: they only
+// pass through the server's memory to the other riders of the same ride.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id          String       @id @default(cuid())
+  googleSub   String       @unique // Google account id ("sub" in the ID token)
+  email       String
+  name        String
+  avatarUrl   String?
+  createdAt   DateTime     @default(now())
+  lastSeenAt  DateTime     @default(now())
+  hostedRides Ride[]       @relation("RideHost")
+  memberships RideMember[]
+  signals     RideSignal[]
+}
+
+enum RideStatus {
+  ACTIVE
+  ENDED
+}
+
+/// A group ride. Riders join with its short code.
+model Ride {
+  id        String       @id @default(cuid())
+  code      String       @unique
+  name      String
+  hostId    String
+  host      User         @relation("RideHost", fields: [hostId], references: [id], onDelete: Cascade)
+  destName  String?
+  destLat   Float?
+  destLon   Float?
+  status    RideStatus   @default(ACTIVE)
+  createdAt DateTime     @default(now())
+  endedAt   DateTime?
+  members   RideMember[]
+  signals   RideSignal[]
+
+  @@index([status, createdAt])
+}
+
+model RideMember {
+  rideId   String
+  userId   String
+  ride     Ride      @relation(fields: [rideId], references: [id], onDelete: Cascade)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt DateTime  @default(now())
+  leftAt   DateTime?
+
+  @@id([rideId, userId])
+  @@index([userId, leftAt])
+}
+
+/// Quick messages between riders ("Pull over now", "Need fuel"...).
+model RideSignal {
+  id        String   @id @default(cuid())
+  rideId    String
+  userId    String
+  kind      String
+  createdAt DateTime @default(now())
+  ride      Ride     @relation(fields: [rideId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([rideId, createdAt])
+}
