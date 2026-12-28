@@ -1,0 +1,16 @@
+# Joins the API (not the database) to mailcow's Docker network, where mailcow's nginx finds it
+# by the name "navigauge-api". Used on the server that runs mailcow-dockerized:
+#   docker compose -f docker-compose.yml -f docker-compose.mailcow.yml up -d --build
+# or set COMPOSE_FILE=docker-compose.yml:docker-compose.mailcow.yml in .env.
+services:
+  api:
+    container_name: navigauge-api
+    networks:
+      backend:
+      mailcow:
+        aliases: [navigauge-api]
+
+networks:
+  mailcow:
+    external: true
+    name: mailcowdockerized_mailcow-network

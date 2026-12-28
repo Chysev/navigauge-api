@@ -1,5 +1,7 @@
 # Two containers: "db" (PostgreSQL) and "api" (this server). Only the API port is published,
-# and only on 127.0.0.1, for the reverse proxy that serves https://navigauge.chysev.cloud.
+# and only on 127.0.0.1 (for health checks and a reverse proxy on the host).
+# On the mailcow server, docker-compose.mailcow.yml also joins the API to mailcow's network so
+# mailcow's nginx serves https://navigauge.chysev.cloud (see deploy/mailcow/navigauge.conf).
 services:
   db:
     image: postgres:18-alpine
@@ -15,6 +17,9 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+    # Shares the host with other services: never let it take more than this.
+    cpus: 0.5
+    mem_limit: 384m
     networks: [backend]
 
   api:
@@ -31,7 +36,9 @@ services:
       NODE_ENV: production
       PORT: 3000
     ports:
-      - "127.0.0.1:${API_PORT:-3000}:3000"
+      - "127.0.0.1:${API_PORT:-3100}:3000"
+    cpus: 0.5
+    mem_limit: 256m
     networks: [backend]
 
 volumes:

@@ -6,6 +6,7 @@ Accounts (Google sign-in) and group rides for the NaviGauge app. The app talks t
 - Node.js 24, Fastify, WebSocket for the live part
 - PostgreSQL through Prisma 7 (with the `pg` driver adapter)
 - Two containers: `db` (PostgreSQL 18) and `api` (this server)
+- On the mailcow server it is served by mailcow's nginx: see "On the mailcow server" below
 
 Live positions and readings (speed, fuel, km/L) are kept in the server's memory only, and only
 passed to riders of the same ride. The database stores accounts, rides, ride members and the
@@ -44,7 +45,7 @@ cp .env.example .env
 nano .env            # fill in POSTGRES_PASSWORD, JWT_SECRET, GOOGLE_CLIENT_IDS
 docker compose up -d --build
 docker compose ps    # both services should become "healthy"
-curl http://127.0.0.1:3000/health   # {"ok":true}
+curl http://127.0.0.1:3100/health   # {"ok":true}
 ```
 
 Generate the secrets with `openssl rand -hex 24` (database password) and
@@ -52,19 +53,48 @@ Generate the secrets with `openssl rand -hex 24` (database password) and
 
 Database migrations run automatically every time the `api` container starts.
 
-The API port is published on `127.0.0.1` only (`API_PORT`, default 3000). The database is not
+The API port is published on `127.0.0.1` only (`API_PORT`, default 3100). The database is not
 published at all; only the `api` container can reach it.
 
-### HTTPS and WebSocket (reverse proxy)
+### On the mailcow server (navigauge.chysev.cloud)
+
+The server already runs mailcow-dockerized at `/opt/mailcow-dockerized`, and its nginx owns
+ports 80 and 443. The API joins mailcow's Docker network (`docker-compose.mailcow.yml`), and a
+site file in mailcow's nginx (`deploy/mailcow/navigauge.conf`) forwards the hostname to it,
+the same way `staging.pycl.ph` is served.
+
+1. Cloudflare, zone `chysev.cloud`: add an **A** record `navigauge` pointing to the server's IP,
+   **Proxied** (orange cloud). Under **SSL/TLS > Overview**, the mode must be **Full**
+   (Flexible loops on redirects; Full (strict) rejects mailcow's certificate for this name).
+   WebSockets pass through Cloudflare by default.
+2. Copy this `api/` folder (without `node_modules`, `dist`, `.env`) to `~/apps/navigauge-api`.
+3. As root, in that folder:
+
+   ```bash
+   GOOGLE_CLIENT_IDS=<web client id> sh deploy/mailcow/deploy.sh
+   ```
+
+   The first run writes `.env` with a new database password and JWT secret, builds and starts
+   both containers, waits for `/health`, installs the nginx site, runs `nginx -t` in mailcow's
+   nginx and reloads it. If the test fails, the site file is removed again so mailcow keeps
+   working. Later updates: copy the new code and run `sh deploy/mailcow/deploy.sh` again.
+4. Check: `https://navigauge.chysev.cloud/health` answers `{"ok":true}`, and
+   `https://navigauge.chysev.cloud/config` shows the Web client ID.
+
+The API is capped at 0.5 CPU and 256 MB, the database at 0.5 CPU and 384 MB, because the
+server is shared with mailcow and the pycl stack. Host port 3000 belongs to pycl, so the API
+uses 3100 on 127.0.0.1.
+
+### HTTPS and WebSocket (other hosts)
 
 Point the DNS record `navigauge.chysev.cloud` at the server, then let your reverse proxy serve
-HTTPS and forward to `127.0.0.1:3000`. The proxy must pass WebSocket upgrades for `/ws`.
+HTTPS and forward to `127.0.0.1:3100`. The proxy must pass WebSocket upgrades for `/ws`.
 
 Caddy (gets the certificate by itself and passes WebSockets as is):
 
 ```
 navigauge.chysev.cloud {
-    reverse_proxy 127.0.0.1:3000
+    reverse_proxy 127.0.0.1:3100
 }
 ```
 
@@ -77,7 +107,7 @@ server {
     # ssl_certificate / ssl_certificate_key from certbot
 
     location / {
-        proxy_pass http://127.0.0.1:3000;
+        proxy_pass http://127.0.0.1:3100;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
